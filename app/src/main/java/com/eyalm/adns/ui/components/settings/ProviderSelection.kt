@@ -48,40 +48,14 @@ fun LazyListScope.ProviderSelection(
     onControlDClick: (() -> Unit)? = null,
 ) {
     val hasControlD = onControlDClick != null
-    val offset = if (hasControlD) 1 else 0
-    val totalRows = catalog.providers.size + 1 + offset
-
-    if (onControlDClick != null) {
-        item(key = "controld_account") {
-            ResourceSettingRow(
-                title = "${controlDTitle.orEmpty()} ${stringResource(R.string.recommended)}",
-                description = controlDDescription,
-                selected = controlDSelected,
-                onClick = onControlDClick,
-                leading = {
-                    RadioButton(
-                        selected = controlDSelected,
-                        onClick = null,
-                    )
-                },
-                trailing = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                    )
-                },
-                position = segmentPosition(0, totalRows),
-                alignment = Alignment.CenterVertically
-            )
-        }
-    }
+    val totalRows = catalog.providers.size + 1 + if (hasControlD) 1 else 0
 
     catalog.providers.forEachIndexed { index, provider ->
         val selected = currentSelection?.providerId == provider.id && !isCustomSelected
         item(key = provider.id.value) {
             ResourceSettingRow(
                 title = stringResource(provider.titleRes) +
-                    if (provider.id == DnsProviderCatalog.NEXTDNS && !hasControlD) {
+                    if (provider.id == DnsProviderCatalog.NEXTDNS) {
                         " ${stringResource(R.string.recommended)}"
                     } else {
                         ""
@@ -109,7 +83,32 @@ fun LazyListScope.ProviderSelection(
                 } else {
                     null
                 },
-                position = segmentPosition(index + offset, totalRows),
+                position = segmentPosition(index, totalRows),
+                alignment = Alignment.CenterVertically
+            )
+        }
+    }
+
+    if (onControlDClick != null) {
+        item(key = "controld_account") {
+            ResourceSettingRow(
+                title = controlDTitle.orEmpty(),
+                description = controlDDescription,
+                selected = controlDSelected,
+                onClick = onControlDClick,
+                leading = {
+                    RadioButton(
+                        selected = controlDSelected,
+                        onClick = null,
+                    )
+                },
+                trailing = {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+                position = segmentPosition(catalog.providers.size, totalRows),
                 alignment = Alignment.CenterVertically
             )
         }

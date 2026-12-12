@@ -4,7 +4,10 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Guarda la lista de DNS personalizados (nombres de host) que el usuario añadió. */
+/** Un DNS personalizado guardado: su host y, si lo tiene, un nombre (por ejemplo, el del dispositivo de ControlD). */
+data class SavedCustomDns(val hostname: String, val name: String?)
+
+/** Guarda en el teléfono la lista de DNS personalizados que el usuario añadió. Las reglas están en [SavedCustomDnsList]. */
 object SavedCustomDnsStore {
     private const val KEY = "saved_custom_dns"
     private const val NAMES_KEY = "saved_custom_dns_names"
@@ -12,40 +15,40 @@ object SavedCustomDnsStore {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("adns_settings", Context.MODE_PRIVATE)
 
-    fun list(context: Context): List<String> {
-        val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-        return runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).map { array.getString(it) }
-        }.getOrDefault(emptyList())
-    }
+    fun list(context: Context): List<String> = read(context).hostnames
 
-    fun add(context: Context, hostname: String, name: String? = null): List<String> {
-        if (!name.isNullOrBlank()) setName(context, hostname, name)
-        val current = list(context)
-        if (hostname in current) return current
-        return (current + hostname).also { save(context, it) }
-    }
+    /** La lista completa con sus nombres, leída una sola vez (para pintar la pantalla sin releer el disco). */
+    fun entries(context: Context): List<SavedCustomDns> = read(context).entries()
 
-    fun remove(context: Context, hostname: String): List<String> {
-        setName(context, hostname, null)
-        return list(context).filterNot { it == hostname }.also { save(context, it) }
-    }
+    fun add(context: Context, hostname: String, name: String? = null): List<String> =
+        read(context).add(hostname, name).also { write(context, it) }.hostnames
+
+    fun remove(context: Context, hostname: String): List<String> =
+        read(context).remove(hostname).also { write(context, it) }.hostnames
 
     /** Nombre opcional de un DNS guardado (por ejemplo, el del dispositivo de ControlD). */
-    fun getName(context: Context, hostname: String): String? {
-        val raw = prefs(context).getString(NAMES_KEY, null) ?: return null
-        return runCatching { JSONObject(raw).optString(hostname, "") }.getOrNull()?.ifBlank { null }
+    fun getName(context: Context, hostname: String): String? = read(context).names[hostname]
+
+    private fun read(context: Context): SavedCustomDnsList {
+        val prefs = prefs(context)
+        val hostnames = runCatching {
+            val array = JSONArray(prefs.getString(KEY, null) ?: return@runCatching emptyList())
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+        val names = runCatching {
+            val obj = JSONObject(prefs.getString(NAMES_KEY, null) ?: return@runCatching emptyMap())
+            obj.keys().asSequence()
+                .mapNotNull { key -> obj.optString(key, "").takeIf { it.isNotBlank() }?.let { key to it } }
+                .toMap()
+        }.getOrDefault(emptyMap())
+        return SavedCustomDnsList(hostnames, names)
     }
 
-    private fun setName(context: Context, hostname: String, name: String?) {
-        val obj = runCatching { JSONObject(prefs(context).getString(NAMES_KEY, null) ?: "{}") }
-            .getOrDefault(JSONObject())
-        if (name.isNullOrBlank()) obj.remove(hostname) else obj.put(hostname, name.trim())
-        prefs(context).edit().putString(NAMES_KEY, obj.toString()).apply()
-    }
-
-    private fun save(context: Context, hostnames: List<String>) {
-        prefs(context).edit().putString(KEY, JSONArray(hostnames).toString()).apply()
+    private fun write(context: Context, list: SavedCustomDnsList) {
+        val names = JSONObject().also { obj -> list.names.forEach { (host, name) -> obj.put(host, name) } }
+        prefs(context).edit()
+            .putString(KEY, JSONArray(list.hostnames).toString())
+            .putString(NAMES_KEY, names.toString())
+            .apply()
     }
 }

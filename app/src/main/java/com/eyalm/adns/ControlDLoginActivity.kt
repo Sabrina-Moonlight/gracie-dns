@@ -28,7 +28,26 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.eyalm.adns.data.Locales
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
+import com.eyalm.adns.ui.components.ExpressiveIcon
+import com.eyalm.adns.ui.components.ResourceSettingRow
+import com.eyalm.adns.ui.components.ToggleSettingRow
+import com.eyalm.adns.ui.components.settings.EmptyStateCard
+import com.eyalm.adns.ui.components.settings.ErrorStateCard
+import com.eyalm.adns.ui.components.settings.SettingsSectionLabel
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -43,10 +62,8 @@ import com.eyalm.adns.data.provider.DnsProviderSelection
 import com.eyalm.adns.data.provider.PrivateDnsHostname
 import com.eyalm.adns.data.provider.SavedCustomDnsStore
 import com.eyalm.adns.viewmodel.SettingsViewModel
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.collectAsState
 import com.eyalm.adns.ui.components.ActionSettingRow
-import com.eyalm.adns.ui.components.ResourceSettingRow
 import com.eyalm.adns.ui.components.SegmentPosition
 import com.eyalm.adns.ui.components.segmentPosition
 import com.eyalm.adns.ui.screens.settings.SettingsScreenScaffold
@@ -74,6 +91,7 @@ class ControlDLoginActivity : AppCompatActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ControlDLoginScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -92,7 +110,10 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
     var editingProfile by remember { mutableStateOf<String?>(null) }
     var filterChangeFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(connected) {
+    var reloadKey by remember { mutableStateOf(0) }
+    var tokenVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(connected, reloadKey) {
         if (!connected) return@LaunchedEffect
         endpointsLoading = true
         endpointsFailed = false
@@ -121,19 +142,30 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
         if (connected) {
             if (endpointsLoading) {
                 item(key = "cd_loading") {
-                    CircularProgressIndicator(modifier = Modifier.padding(vertical = 16.dp))
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp)
+                    )
                 }
             }
             if (endpointsFailed) {
                 item(key = "cd_error") {
-                    Text(
+                    ErrorStateCard(
                         text = stringResource(R.string.controld_endpoints_error),
-                        color = MaterialTheme.colorScheme.error,
+                        onRetry = { reloadKey++ },
                     )
                 }
             }
             if (!endpointsLoading && !endpointsFailed && endpoints.isEmpty()) {
-                item(key = "cd_empty") { Text(text = stringResource(R.string.controld_endpoints_empty)) }
+                item(key = "cd_empty") {
+                    EmptyStateCard(text = stringResource(R.string.controld_endpoints_empty))
+                }
+            }
+            if (endpoints.isNotEmpty()) {
+                item(key = "cd_devices_label") {
+                    SettingsSectionLabel(text = stringResource(R.string.controld_devices), topPadding = 0.dp)
+                }
             }
             itemsIndexed(endpoints.toList(), key = { _, e -> "cd_ep_" + e.id }) { index, endpoint ->
                 val host = endpoint.dotHost?.let { PrivateDnsHostname.parse(it)?.ascii }
@@ -148,16 +180,17 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                     description = lines,
                     selected = selected,
                     enabled = host != null,
-                    position = segmentPosition(index, endpoints.size),
                     alignment = Alignment.CenterVertically,
-                    leading = { RadioButton(selected = selected, onClick = null) },
+                    position = segmentPosition(index, endpoints.size),
+                    leading = { ExpressiveIcon(Icons.Default.Dns, selected = selected) },
                     onClick = {
                         host?.let {
-                            SavedCustomDnsStore.add(context, it)
+                            SavedCustomDnsStore.add(context, it, endpoint.name)
                             settingsViewModel.setProvider(DnsProviderSelection.Custom(it))
                         }
                     },
                 )
+                Spacer(Modifier.height(4.dp))
             }
 
             val profiles = endpoints.mapNotNull { e -> e.profileId?.let { it to e.profileName } }
@@ -166,11 +199,7 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                 val list = profileFilters[pid]
                 if (!profileFilters.containsKey(pid)) return@forEach
                 item(key = "cd_pf_head_$pid") {
-                    Text(
-                        text = pname ?: pid,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
-                    )
+                    SettingsSectionLabel(text = pname ?: pid)
                 }
                 val active = list?.filter { it.enabled }
                 item(key = "cd_pf_sum_$pid") {
@@ -182,8 +211,11 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                         },
                         description = active?.takeIf { it.isNotEmpty() }
                             ?.joinToString(", ") { it.name },
+                        alignment = Alignment.CenterVertically,
+                        leading = { ExpressiveIcon(Icons.Default.FilterList) },
                         position = if (!list.isNullOrEmpty()) SegmentPosition.First else SegmentPosition.Single,
                     )
+                    Spacer(Modifier.height(4.dp))
                 }
                 if (!list.isNullOrEmpty()) {
                     val editing = editingProfile == pid
@@ -198,6 +230,7 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                                 filterChangeFailed = false
                             },
                         )
+                        Spacer(Modifier.height(4.dp))
                     }
                     if (editing) {
                         if (filterChangeFailed) {
@@ -211,15 +244,14 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                             }
                         }
                         itemsIndexed(list, key = { _, f -> "cd_pf_${pid}_" + f.id }) { fi, filter ->
-                            ResourceSettingRow(
+                            ToggleSettingRow(
                                 title = filter.name,
+                                checked = filter.enabled,
                                 position = if (fi == list.size - 1) SegmentPosition.Last else SegmentPosition.Middle,
-                                alignment = Alignment.CenterVertically,
-                                trailing = {
-                                    Switch(checked = filter.enabled, onCheckedChange = null)
+                                toggle = { checked, onChange ->
+                                    Switch(checked = checked, onCheckedChange = onChange)
                                 },
-                                onClick = {
-                                    val wanted = !filter.enabled
+                                onCheckedChange = { wanted ->
                                     filterChangeFailed = false
                                     scope.launch {
                                         val result = ControlDRepository(
@@ -235,6 +267,7 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                                     }
                                 },
                             )
+                            Spacer(Modifier.height(4.dp))
                         }
                     }
                 }
@@ -244,6 +277,7 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                 Column(modifier = Modifier.padding(top = 24.dp)) {
                     ActionSettingRow(
                         title = stringResource(R.string.controld_sign_out),
+                        leading = { ExpressiveIcon(Icons.AutoMirrored.Filled.Logout) },
                         onClick = {
                             store.clear()
                             endpoints.clear()
@@ -260,61 +294,89 @@ private fun ControlDLoginScreen(onBack: () -> Unit) {
                     value = token,
                     onValueChange = { token = it; error = null },
                     label = { Text(stringResource(R.string.controld_token_label)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    isError = error != null,
-                    enabled = !loading,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let {
-                    Text(
-                        text = stringResource(
-                            when (it) {
-                                ControlDFailureKind.InvalidToken -> R.string.controld_error_invalid
-                                ControlDFailureKind.Forbidden -> R.string.controld_error_forbidden
-                                ControlDFailureKind.Network -> R.string.controld_error_network
-                                ControlDFailureKind.Server,
-                                ControlDFailureKind.BadResponse -> R.string.controld_error_other
-                            }
-                        ),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-                Button(
-                    onClick = {
-                        val clean = token.trim()
-                        if (clean.isEmpty() || loading) return@Button
-                        loading = true
-                        error = null
-                        scope.launch {
-                            val result = ControlDRepository(tokenProvider = { clean }).getAccount()
-                            loading = false
-                            when (result) {
-                                is ControlDResult.Success -> {
-                                    store.saveToken(clean)
-                                    token = ""
-                                    connected = true
-                                }
-
-                                is ControlDResult.Failure -> error = result.kind
-                            }
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { tokenVisible = !tokenVisible }) {
+                            Icon(
+                                imageVector = if (tokenVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = stringResource(
+                                    if (tokenVisible) R.string.hide_password else R.string.show_password
+                                ),
+                            )
                         }
                     },
-                    enabled = token.isNotBlank() && !loading,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                        .height(48.dp),
-                ) {
-                    Text(
-                        stringResource(
-                            if (loading) R.string.controld_checking else R.string.controld_check_and_save
-                        )
+                    singleLine = true,
+                    visualTransformation = if (tokenVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    isError = error != null,
+                    supportingText = error?.let {
+                        {
+                            Text(
+                                stringResource(
+                                    when (it) {
+                                        ControlDFailureKind.InvalidToken -> R.string.controld_error_invalid
+                                        ControlDFailureKind.Forbidden -> R.string.controld_error_forbidden
+                                        ControlDFailureKind.Network -> R.string.controld_error_network
+                                        ControlDFailureKind.Server,
+                                        ControlDFailureKind.BadResponse -> R.string.controld_error_other
+                                    }
+                                )
+                            )
+                        }
+                    },
+                    enabled = !loading,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (loading) {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp, bottom = 8.dp)
                     )
+                } else {
+                    Button(
+                        onClick = {
+                            val clean = token.trim()
+                            if (clean.isEmpty() || loading) return@Button
+                            loading = true
+                            error = null
+                            scope.launch {
+                                val result = ControlDRepository(tokenProvider = { clean }).getAccount()
+                                loading = false
+                                when (result) {
+                                    is ControlDResult.Success -> {
+                                        store.saveToken(clean)
+                                        token = ""
+                                        connected = true
+                                    }
+
+                                    is ControlDResult.Failure -> error = result.kind
+                                }
+                            }
+                        },
+                        enabled = token.isNotBlank(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp)
+                            .height(48.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.controld_check_and_save),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }

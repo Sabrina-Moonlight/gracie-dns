@@ -24,13 +24,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.platform.LocalContext
+import com.eyalm.adns.data.provider.SavedCustomDns
 import com.eyalm.adns.data.provider.SavedCustomDnsStore
+import com.eyalm.adns.ui.components.ExpressiveIcon
 import com.eyalm.adns.ui.components.ResourceSettingRow
+import com.eyalm.adns.ui.components.dialogs.DestructiveConfirmationDialog
+import com.eyalm.adns.ui.components.settings.SettingsSectionLabel
 import com.eyalm.adns.ui.components.segmentPosition
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -79,12 +84,18 @@ fun ProvidersScreen(
     val catalog = remember { DnsProviderCatalog.default }
     val listState = rememberLazyListState()
     val context = LocalContext.current
-    val savedDns = remember { mutableStateListOf<String>().apply { addAll(SavedCustomDnsStore.list(context)) } }
+    val savedDns = remember { mutableStateListOf<SavedCustomDns>().apply { addAll(SavedCustomDnsStore.entries(context)) } }
+    var pendingDelete by remember { mutableStateOf<SavedCustomDns?>(null) }
+    fun reloadSavedDns() {
+        val fresh = SavedCustomDnsStore.entries(context)
+        savedDns.clear()
+        savedDns.addAll(fresh)
+    }
     LaunchedEffect(currentSelection) {
         (currentSelection as? DnsProviderSelection.Custom)?.hostname?.let { host ->
-            if (host !in savedDns) {
-                savedDns.clear()
-                savedDns.addAll(SavedCustomDnsStore.add(context, host))
+            if (savedDns.none { it.hostname == host }) {
+                SavedCustomDnsStore.add(context, host)
+                reloadSavedDns()
             }
         }
     }
@@ -94,6 +105,8 @@ fun ProvidersScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 controlDLoggedIn = ControlDTokenStore.getInstance(context).hasToken()
+                // Al volver de ControlD puede haberse guardado un DNS nuevo (con su nombre).
+                reloadSavedDns()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -102,8 +115,8 @@ fun ProvidersScreen(
     val controlDInUse = controlDLoggedIn &&
         (currentSelection as? DnsProviderSelection.Custom)?.hostname?.endsWith("controld.com", ignoreCase = true) == true
     val isKeyboardVisible = WindowInsets.isImeVisible
-    var isCustomSelected by remember(currentSelection) {
-        mutableStateOf(currentSelection is DnsProviderSelection.Custom)
+    var isCustomSelected by remember(currentSelection, controlDInUse) {
+        mutableStateOf(currentSelection is DnsProviderSelection.Custom && !controlDInUse)
     }
     var customHostname by remember(currentSelection) {
         mutableStateOf(
@@ -125,8 +138,11 @@ fun ProvidersScreen(
     LaunchedEffect(isKeyboardVisible, isCustomSelected) {
         if (isKeyboardVisible || isCustomSelected) {
             delay(200)
-            val lastIndex = listState.layoutInfo.totalItemsCount - 1
-            if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+            // Título, descripción, proveedores, ControlD y luego la fila «Personalizado».
+            val customRowIndex = 2 + catalog.providers.size + 1
+            if (customRowIndex < listState.layoutInfo.totalItemsCount) {
+                listState.animateScrollToItem(customRowIndex)
+            }
         }
     }
 
@@ -239,8 +255,8 @@ fun ProvidersScreen(
                         onCustomClick = { isCustomSelected = true },
                         onCustomConfirm = {
                             normalizedCustomHostname?.let { hostname ->
-                                savedDns.clear()
-                                savedDns.addAll(SavedCustomDnsStore.add(context, hostname))
+                                SavedCustomDnsStore.add(context, hostname)
+                                reloadSavedDns()
                                 viewModel.setProvider(
                                     DnsProviderSelection.Custom(hostname)
                                 )
@@ -263,27 +279,20 @@ fun ProvidersScreen(
 
                     if (savedDns.isNotEmpty()) {
                         item(key = "saved_dns_header") {
-                            Text(
-                                text = stringResource(R.string.saved_dns_servers),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-                            )
+                            SettingsSectionLabel(text = stringResource(R.string.saved_dns_servers))
                         }
-                        itemsIndexed(savedDns.toList(), key = { _, host -> "saved_$host" }) { index, host ->
-                            val selected = (currentSelection as? DnsProviderSelection.Custom)?.hostname == host
-                            val savedName = SavedCustomDnsStore.getName(context, host)
+                        itemsIndexed(savedDns.toList(), key = { _, saved -> "saved_${saved.hostname}" }) { index, saved ->
+                            val selected = (currentSelection as? DnsProviderSelection.Custom)?.hostname == saved.hostname
                             ResourceSettingRow(
-                                title = savedName ?: host,
-                                description = if (savedName != null) host else null,
+                                title = saved.name ?: saved.hostname,
+                                description = if (saved.name != null) saved.hostname else null,
                                 selected = selected,
                                 position = segmentPosition(index, savedDns.size),
-                                onClick = { viewModel.setProvider(DnsProviderSelection.Custom(host)) },
-                                leading = { RadioButton(selected = selected, onClick = null) },
+                                alignment = Alignment.CenterVertically,
+                                onClick = { viewModel.setProvider(DnsProviderSelection.Custom(saved.hostname)) },
+                                leading = { ExpressiveIcon(Icons.Default.Dns, selected = selected) },
                                 trailing = {
-                                    IconButton(onClick = {
-                                        savedDns.clear()
-                                        savedDns.addAll(SavedCustomDnsStore.remove(context, host))
-                                    }) {
+                                    IconButton(onClick = { pendingDelete = saved }) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
                                             contentDescription = stringResource(R.string.delete_saved_dns),
@@ -293,6 +302,20 @@ fun ProvidersScreen(
                             )
                         }
                     }
+                }
+
+                pendingDelete?.let { target ->
+                    DestructiveConfirmationDialog(
+                        title = stringResource(R.string.remove, target.name ?: target.hostname),
+                        body = stringResource(R.string.remove_list_item_confirmation),
+                        confirmLabel = stringResource(R.string.remove_item),
+                        onConfirm = {
+                            SavedCustomDnsStore.remove(context, target.hostname)
+                            reloadSavedDns()
+                            pendingDelete = null
+                        },
+                        onDismiss = { pendingDelete = null },
+                    )
                 }
             }
         }

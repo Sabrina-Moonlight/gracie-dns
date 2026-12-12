@@ -429,7 +429,6 @@
     <string name="controld_token_help">Paste your ControlD API token. You can create one at controld.com/dashboard/api (the "Read" permission is enough).</string>
     <string name="controld_token_label">API token</string>
     <string name="controld_check_and_save">Check and save</string>
-    <string name="controld_checking">Checking…</string>
     <string name="controld_error_invalid">The token is not valid.</string>
     <string name="controld_error_forbidden">The token has no permission or its IP is not allowed.</string>
     <string name="controld_error_network">No connection. Try again.</string>
@@ -440,6 +439,7 @@
     <string name="controld_endpoints_help">Tap a device to use its address as your DNS.</string>
     <string name="controld_endpoints_error">Could not load your devices.</string>
     <string name="controld_endpoints_empty">No devices found in your account.</string>
+    <string name="controld_devices">Devices</string>
     <string name="controld_endpoint_no_host">No DNS address available</string>
     <string name="controld_filters_active">Active filters:</string>
     <string name="controld_filters_none">No active filters</string>
