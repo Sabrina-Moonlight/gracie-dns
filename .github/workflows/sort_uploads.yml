@@ -7,6 +7,7 @@ name: Sort Uploads
 #    y los que ya existen se PISAN con la versión del ZIP (se salta .github/workflows, que GitHub no deja tocar a un robot).
 #    Dentro del ZIP puede ir un ROUTES.txt (Nombre.ext = ruta/completa/Nombre.ext) y un DELETE.txt.
 # Si hay un "0-sort-uploads/DELETE.txt" (una ruta por línea), borra esos archivos del repositorio.
+# Las listas de trabajo (gracie-APP-vNN-lista-descripcion.md, PLAN_GRACIE.md) se OMITEN: no se colocan, no se tocan y no dan error.
 on:
   push:
     branches: [main]
@@ -98,6 +99,8 @@ jobs:
             while IFS= read -r -d '' rel; do
               rel=${rel#./}
               case "$rel" in ROUTES.txt|DELETE.txt|NOTICE|LICENSE|*.keystore|*.jks|"$INBOX"/*|.git/*|.github/*) continue;; esac
+              # Las listas de trabajo no son parte del proyecto, aunque vengan dentro de un ZIP
+              case "$rel" in gracie-*-lista-*.md|*/gracie-*-lista-*.md|PLAN_GRACIE.md|*/PLAN_GRACIE.md) continue;; esac
               dest=""
               case "$rel" in
                 */*) dest="$rel" ;;
@@ -152,6 +155,12 @@ jobs:
             [ -f "$f" ] || continue
             name=$(basename "$f")
             case "$name" in PLACEHOLDER.md|ROUTES.txt|DELETE.txt|*.zip) continue;; esac
+            # Las listas de trabajo (gracie-APP-vNN-lista-descripcion.md, PLAN_GRACIE.md) se omiten: ni se colocan ni dan error
+            case "$name" in
+              gracie-*-lista-*.md|PLAN_GRACIE.md)
+                echo "- \`$name\`: lista de trabajo, se omite (no se coloca ni se toca)." >> /tmp/informe.md
+                continue;;
+            esac
 
             dest=""
             # 1) Ruta indicada a mano en ROUTES.txt (formato: Nombre.kt = ruta/completa/Nombre.kt)
